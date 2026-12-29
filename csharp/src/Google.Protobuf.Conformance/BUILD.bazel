@@ -1,0 +1,88 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("//build_defs:internal_shell.bzl", "inline_sh_binary")
+
+inline_sh_binary(
+    name = "build_conformance_test",
+    srcs = ["Google.Protobuf.Conformance.csproj"],
+    cmd = "dotnet build -c Release $(SRCS)",
+    visibility = ["//visibility:private"],
+)
+
+CONFORMANCE_DEPS = [
+    "Google.Protobuf.dll",
+    "Google.Protobuf.Conformance.deps.json",
+    "Google.Protobuf.Conformance.pdb",
+    "Google.Protobuf.Conformance.runtimeconfig.json",
+    "Google.Protobuf.Test.dll",
+    "Google.Protobuf.Test.TestProtos.dll",
+    "Microsoft.TestPlatform.CommunicationUtilities.dll",
+    "Microsoft.TestPlatform.CoreUtilities.dll",
+    "Microsoft.TestPlatform.CrossPlatEngine.dll",
+    "Microsoft.TestPlatform.PlatformAbstractions.dll",
+    "Microsoft.TestPlatform.Utilities.dll",
+    "Microsoft.VisualStudio.CodeCoverage.Shim.dll",
+    "Microsoft.VisualStudio.TestPlatform.Common.dll",
+    "Microsoft.VisualStudio.TestPlatform.ObjectModel.dll",
+    "NUnit3.TestAdapter.dll",
+    "Newtonsoft.Json.dll",
+    "NuGet.Frameworks.dll",
+    "nunit.engine.api.dll",
+    "nunit.engine.core.dll",
+    "nunit.engine.dll",
+    "nunit.framework.dll",
+    "testcentric.engine.metadata.dll",
+    "testhost.dll",
+]
+
+filegroup(
+    name = "srcs",
+    srcs = [
+        "Google.Protobuf.Conformance.csproj",
+        "Program.cs",
+    ],
+    visibility = [
+        "//csharp:__subpackages__",
+    ],
+)
+
+genrule(
+    name = "package_conformance_test",
+    testonly = True,
+    srcs = [
+        "Program.cs",
+        "Google.Protobuf.Conformance.csproj",
+        "//conformance:conformance_csharp_proto",
+        "//csharp:srcs",
+        "//csharp/protos/unittest_deep_dependencies:cached_csharp_gen",
+        "//csharp/protos/unittest_deep_dependencies:notcached_csharp_gen",
+    ],
+    outs = CONFORMANCE_DEPS + ["Google.Protobuf.Conformance.dll"],
+    cmd = """
+        SRCDIR=$$(dirname $(location :Program.cs))
+        cp $(location //conformance:conformance_csharp_proto) $$SRCDIR
+        TEST_PROTOS=$$SRCDIR/../Google.Protobuf.Test.TestProtos
+        mkdir -p $$TEST_PROTOS/UnittestDeepDependenciesCached $$TEST_PROTOS/UnittestDeepDependenciesNotCached
+        cp $(locations //csharp/protos/unittest_deep_dependencies:cached_csharp_gen) $$TEST_PROTOS/UnittestDeepDependenciesCached/
+        cp $(locations //csharp/protos/unittest_deep_dependencies:notcached_csharp_gen) $$TEST_PROTOS/UnittestDeepDependenciesNotCached/
+        DOTNET_CLI_HOME=/tmp ./$(location :build_conformance_test)
+        cp -r $$SRCDIR/bin/Release/net8.0/* $(RULEDIR)
+    """,
+    tools = [":build_conformance_test"],
+    visibility = ["//visibility:private"],
+)
+
+filegroup(
+    name = "conformance_dll",
+    testonly = True,
+    srcs = ["Google.Protobuf.Conformance.dll"],
+    data = [":package_conformance_test"],
+    visibility = ["//conformance:__subpackages__"],
+)
+
+filegroup(
+    name = "conformance_runfiles",
+    testonly = True,
+    srcs = CONFORMANCE_DEPS,
+    data = [":package_conformance_test"],
+    visibility = ["//conformance:__subpackages__"],
+)
